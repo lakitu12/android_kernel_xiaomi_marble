@@ -123,16 +123,22 @@ git add -A && git commit
 
 ## 我们改了什么
 
-相对导入提交 `08a23c3`：
+相对上游 `eff4b404`，`main` 的树改了 45 个文件：
 
 ```bash
-git diff --stat 08a23c3..HEAD -- . ':!.github'
+git diff --stat eff4b404..main
 ```
 
-内核源码层面只有两个文件：
+分三块：
 
-- `include/linux/sched.h`、`include/linux/sched/user.h`：DroidSpaces kABI padding，
-  来自 Droidspaces-OSS `GKI/below-kernel-6.12/` 的 `001`、`002`，原样应用
-- `arch/arm64/configs/marble_gki.fragment`、`.github/`、`docs/`、`README.md`
+- **SUSFS 2.3.0**（提交 `5332250`，30 个内核文件）：`fs/susfs.c`、
+  `include/linux/susfs.h`、`include/linux/susfs_def.h`，以及挂进 `fs/`、
+  `kernel/`、`mm/`、`security/selinux/`、`block/ioprio.c`、
+  `drivers/input/input.c` 的钩子
+- **DroidSpaces kABI padding**（提交 `4da795e`，2 个文件）：`include/linux/sched.h`、
+  `include/linux/sched/user.h`，来自 Droidspaces-OSS `GKI/below-kernel-6.12/` 的
+  `001`、`002`，原样应用
+- **构建、配置与文档**：`arch/arm64/configs/marble_gki.fragment`、`.github/`、
+  `.gitignore`、`.gitattributes`、`docs/`、`README.md`
 
 `gki_defconfig` 没有改动（`verify-tree.sh` 断言），这是和上游之间唯一需要保持的契约。
