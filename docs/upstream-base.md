@@ -57,6 +57,20 @@ rsync -rcnl --exclude=.git --exclude=.github --exclude=docs \
 补回来的文件要写进提交信息，说明为什么被 ignore、为什么仍然要跟踪，不要只 `add -f`
 了事，否则下次换基底还会丢。
 
+## 换行符：别让 autocrlf 改上游的 blob
+
+上游树里有 10 个头文件是 CRLF：`drivers/input/touchscreen/fst2/fts_fw.h`、
+`fts_limits.h`、`include/linux/battmngr/` 下 7 个、`umc_8_7_0_sh_mask.h`。
+本机全局 `core.autocrlf=input`，导入时 `git add` 把它们规范成 LF 入库，工作树仍是
+CRLF，所以编译和 `git diff` 工作树都看不出来；代价是 `git diff eff4b404..main` 多出
+5.6 万行假改动，上游 merge 时这些文件全线冲突。
+
+`.gitattributes` 已给这 10 个路径加 `-text`，blob 按原字节存。换基线或重新导入后验证：
+
+```bash
+git diff <新基线>..main --name-only | grep -E 'fts_(fw|limits)|battmngr|umc_8_7_0'   # 必须为空
+```
+
 ## 历史
 
 导入时只写一个快照提交：marble 只有一个上游修订，没有要合的东西；真历史当时帮不上忙，
