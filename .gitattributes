@@ -2,3 +2,16 @@
 *.h   diff=cpp
 *.dtsi diff=dts
 *.dts  diff=dts
+
+# 上游树里这些头文件是 CRLF。core.autocrlf=input 会在入库时把它们规范成 LF,
+# blob 就和上游对不上了: git diff 逐行不同、merge 上游时全是假冲突。-text 保原样。
+drivers/gpu/drm/amd/include/asic_reg/umc/umc_8_7_0_sh_mask.h -text
+drivers/input/touchscreen/fst2/fts_fw.h                  -text
+drivers/input/touchscreen/fst2/fts_limits.h              -text
+include/linux/battmngr/battmngr_notifier.h               -text
+include/linux/battmngr/battmngr_voter.h                  -text
+include/linux/battmngr/xm_battery_core.h                 -text
+include/linux/battmngr/xm_battery_feature.h              -text
+include/linux/battmngr/xm_battmngr_iio.h                 -text
+include/linux/battmngr/xm_charger_core.h                 -text
+include/linux/battmngr/xm_charger_feature.h              -text
