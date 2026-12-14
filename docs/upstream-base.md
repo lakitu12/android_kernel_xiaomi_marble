@@ -123,7 +123,7 @@ git add -A && git commit
 
 ## 我们改了什么
 
-相对上游 `eff4b404`，`main` 的树改了 45 个文件：
+相对上游 `eff4b404`，`main` 的树改了 46 个文件：
 
 ```bash
 git diff --stat eff4b404..main
@@ -131,10 +131,12 @@ git diff --stat eff4b404..main
 
 分三块：
 
-- **SUSFS 2.3.0**（提交 `5332250`，30 个内核文件）：`fs/susfs.c`、
-  `include/linux/susfs.h`、`include/linux/susfs_def.h`，以及挂进 `fs/`、
-  `kernel/`、`mm/`、`security/selinux/`、`block/ioprio.c`、
-  `drivers/input/input.c` 的钩子
+- **SUSFS 2.4.0**（`5332250` 是 2.3.0，2.4.0 升级叠在它上面，共 31 个文件）：
+  `fs/susfs.c`、`include/linux/susfs.h`、`include/linux/susfs_def.h`，挂进
+  `fs/`、`mm/`、`security/selinux/`、`block/ioprio.c`、
+  `drivers/input/input.c` 的钩子，以及 2.4.0 把符号隐藏挪到构建期后新增的
+  `scripts/kallsyms.c`、`scripts/link-vmlinux.sh`（2.3.0 对
+  `kernel/kallsyms.c` 的改法已还原）
 - **DroidSpaces kABI padding**（提交 `4da795e`，2 个文件）：`include/linux/sched.h`、
   `include/linux/sched/user.h`，来自 Droidspaces-OSS `GKI/below-kernel-6.12/` 的
   `001`、`002`，原样应用

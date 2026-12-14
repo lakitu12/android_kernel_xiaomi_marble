@@ -1,7 +1,7 @@
-# marble LineageOS 24.0 内核（DroidSpaces + SukiSU Ultra）
+# marble LineageOS 24.0 内核（DroidSpaces + SukiSU Nova）
 
 Redmi Note 12 Turbo / POCO F5（marble，SM8450）的 LineageOS 24.0 内核，带 DroidSpaces
-容器支持、SukiSU Ultra root（SUSFS + KPM）。
+容器支持、SukiSU Nova root（SUSFS + KPM）。
 
 内核源码整个在仓库根目录，CI 编的就是仓库里提交的东西。构建期只从外部拉 SukiSU 和
 KernelPatch 两样，都不入库，按 commit 钉死。
@@ -12,8 +12,8 @@ KernelPatch 两样，都不入库，按 commit 钉死。
   `lineage-24.0` @ `eff4b404`，Linux 5.10.269
 - DroidSpaces：namespace / SysV IPC / netfilter 配置，加 kABI padding
   （`include/linux/sched.h`、`sched/user.h`），开 `SYSVIPC` 不改结构体布局
-- SUSFS 2.3.0：树内提交 `5332250`
-- SukiSU Ultra `builtin`：构建期注入 `drivers/kernelsu`，UAPI 6
+- SUSFS 2.4.0：树内提交 `5332250` + 2.4.0 升级
+- SukiSU Nova `builtin` 3.0.0：构建期注入 `drivers/kernelsu`，UAPI 6
 - KernelPatch：构建期把 kpimg 预补丁进 Image，KPM 才能用
 
 基底就是 ROM 出厂用的那棵树，vermagic、KMI、CFI 天然对齐，不需要补 vendor hook。
@@ -34,14 +34,15 @@ KernelPatch 两样，都不入库，按 commit 钉死。
 | `.github/scripts/patch-ksu-mount-hide.py` | 让注入的 SukiSU `mount_hide` 在这棵 5.10 CFI 内核上真正装上过滤器 |
 | `docs/` | 基底来历、版本冻结、上游 README 原文 |
 
-树里的 delta 只有三个提交：kABI padding（`4da795e`）、SUSFS 2.3.0（`5332250`）、
-配置与 CI（`14ce48f`）。改动全在提交里，review 用 `git log`，回滚用 `git revert`。
+树里的 delta 只有四组提交：kABI padding（`4da795e`）、SUSFS 2.3.0 导入（`5332250`）、
+SUSFS 2.4.0 升级、配置与 CI（`14ce48f`）。改动全在提交里，review 用 `git log`，回滚用
+`git revert`。
 
 ## 构建
 
 CI 在 push 到 `main` 或手动 `Run workflow` 时跑，矩阵两个变体：
 
-- `ksu`：SukiSU builtin（UAPI 6）+ 10 个 SUSFS 功能 + KernelPatch 预补丁
+- `ksu`：SukiSU Nova builtin 3.0.0（UAPI 6）+ 11 个 SUSFS 功能 + KernelPatch 预补丁
 - `bypass`：同一棵树，KSU 关掉
 
 产物是 AnyKernel3 zip 和裸 `Image`。
@@ -54,14 +55,15 @@ bash .github/scripts/verify-tree.sh .
 
 # 注入 SukiSU builtin，修 mount_hide 的符号解析，打开 KSU/SUSFS 配置
 # 仓库已改名 SukiSU-Ultra -> SukiSU-Nova；按新名 clone，setup.sh 里的旧地址只当兜底
-KSU_PIN=1cfa57340590971cba7521ed536da8ebbedc5f0a
+KSU_PIN=4bec532dd447e2852aa8932afa768255350c103a
 git clone https://github.com/SukiSU-Nova/SukiSU-Nova KernelSU
 curl -LSs "https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/$KSU_PIN/kernel/setup.sh" | bash -s "$KSU_PIN"
 python3 .github/scripts/patch-ksu-mount-hide.py .
-bash .github/scripts/gen-config.sh . out -droidspaces-lakitu
+bash .github/scripts/gen-config.sh . out -lakitu
 for c in KSU KPM KSU_SUSFS KSU_SUSFS_SUS_PATH KSU_SUSFS_SUS_MOUNT KSU_SUSFS_SUS_KSTAT \
         KSU_SUSFS_SPOOF_UNAME KSU_SUSFS_ENABLE_LOG KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
-        KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG KSU_SUSFS_OPEN_REDIRECT KSU_SUSFS_SUS_MAP; do
+        KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG KSU_SUSFS_OPEN_REDIRECT KSU_SUSFS_SUS_MAP \
+        KSU_SUSFS_PRIORITY_UID_FILTER; do
   sed -i "/^# CONFIG_${c} is not set/d; /^CONFIG_${c}=/d" out/.config; echo "CONFIG_${c}=y" >> out/.config
 done
 make O=out ARCH=arm64 TARGET_PRODUCT=marble LLVM=1 LLVM_IAS=1 olddefconfig
@@ -78,7 +80,7 @@ KPM 还需要一步 KernelPatch 预补丁（`kptools -p -i Image -k kpimg -S <su
 - AnyKernel3 zip：用 SukiSU 管理器或支持 AK3 的刷写器刷，保留原 ramdisk
 - 裸 Image：用旧 boot 镜像的 ramdisk + 新 `Image` 用 `magiskboot` 重打，`fastboot flash`；
   A/B 设备两个槽都要刷
-- 管理器用 v4.3.0（UAPI 6），与内核 pin 的 UAPI 线一致
+- 管理器用 Nova 3.0.0（包名 `com.sukisu.nova`，UAPI 6）；旧管理器 v4.3.0 同为 UAPI 6，也能连
 
 ## 注意事项
 
@@ -102,7 +104,7 @@ LTO 用 `LTO_CLANG_THIN`（stock 是 FULL）：FULL 链接阶段要 16GB 以上�
 - 内核：<https://github.com/LineageOS/android_kernel_xiaomi_sm8450>（`lineage-24.0` @ `eff4b404`）
 - DroidSpaces：<https://github.com/ravindu644/Droidspaces-OSS>（kABI 补丁在 `GKI/below-kernel-6.12/`）
 - SukiSU-Nova（原 SukiSU Ultra）：<https://github.com/SukiSU-Nova/SukiSU-Nova>（`builtin` 分支）
-- SUSFS：<https://gitlab.com/simonpunk/susfs4ksu>（`gki-android12-5.10` @ `3c8f72e`）
+- SUSFS：<https://gitlab.com/simonpunk/susfs4ksu>（`gki-android12-5.10-dev` @ `1904690c`）
 - KernelPatch：<https://github.com/bmax121/KernelPatch>（`d4c88d6`）
 - kpimg：<https://github.com/SukiSU-Nova/SukiSU_patch>（`eec45788`）
 - AnyKernel3 模板：<https://github.com/Numbersf/AnyKernel3>

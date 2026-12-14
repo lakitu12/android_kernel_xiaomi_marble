@@ -8,8 +8,8 @@
 |---|---|---|
 | 内核基底 | LineageOS sm8450 `eff4b404`（5.10.269） | 仓库根的树 |
 | clang | `clang-r596125`（22.0.2） | CI `CLANG_URL` |
-| SukiSU-Nova（原 SukiSU Ultra） | `builtin` 分支 `1cfa573405909`（UAPI 6） | CI `KSU_PIN` |
-| SUSFS | `susfs4ksu` `gki-android12-5.10` @ `3c8f72ec47ee`（2.3.0） | 树内提交 `5332250` |
+| SukiSU-Nova（原 SukiSU Ultra） | `builtin` 分支 `4bec532dd447`（Nova 3.0.0，UAPI 6） | CI `KSU_PIN` |
+| SUSFS | `susfs4ksu` `gki-android12-5.10-dev` @ `1904690c58af`（2.4.0） | 树内提交 `5332250` + 2.4.0 升级 |
 | KernelPatch | `bmax121/KernelPatch` @ `d4c88d667268` | CI `KP_PIN` |
 | kpimg | `SukiSU-Nova/SukiSU_patch` @ `eec45788c9a1`，sha256 `14fc6564…f5ca`（294384 B） | CI `KPIMG_PIN` / `KPIMG_SHA256` |
 | AnyKernel3 | `Numbersf/AnyKernel3` @ `0fc75698` | CI `AK3_PIN` |
@@ -38,30 +38,35 @@ CI 第一步校验 `clang version 22.0.2`，不匹配直接失败。
 > 在 2026-11-17 实测已经 404（sha256 仍是同一份 kpimg）。CI 和本文一律按新名取；pin 的
 > 提交在新仓库里原样存在，UAPI 不变。
 
-只有 `builtin` 分支带 `CONFIG_KSU_SUSFS*`（10 项）和 `ksu_susfs_*` 超调用，main 线一项
+只有 `builtin` 分支带 `CONFIG_KSU_SUSFS*`（11 项）和 `ksu_susfs_*` 超调用，main 线一项
 都没有，所以要用 SUSFS 只能走这条线。
 
-UAPI 必须和管理器一致：管理器 v4.3.0 是 UAPI 6。UAPI 5 的内核会让管理器首页报「需要
-更新内核」（`requiresNewKernel = managerUAPIVersion > kernelUAPIVersion`），且 ksud 的
-`ensure_uapi_version_matched` 让所有写操作失败。
+UAPI 必须和管理器一致：Nova 3.0.0 和管理器 3.0.0（包名 `com.sukisu.nova`）都是 UAPI 6，
+旧管理器 v4.3.0 也是 UAPI 6，所以这次升级不强制换管理器。UAPI 5 的内核会让管理器首页报
+「需要更新内核」（`requiresNewKernel = managerUAPIVersion > kernelUAPIVersion`），且
+ksud 的 `ensure_uapi_version_matched` 让所有写操作失败。
 
-`1cfa5734` 是 2026-11-01 报的 mount_hide 崩溃（SukiSU#1035）的上游修法，也是 2026-11-02
-时 `builtin` 的 head。之后 `builtin` 又前进了 12 个提交到 `4bec532`（SukiSU-Nova 3.0.0：
-包名 `com.sukisu.nova`、版本基线换到 3.0.0，内核侧加 `KSU_SUSFS_PRIORITY_UID_FILTER`）；
-那是另一条 UAPI 线，管理器要同步换，本次不跟。它把拒绝 open 的实现换成按记录过滤，
-崩溃因此消失；但它的符号解析
-在这棵树上装不上过滤器，所以仍有一处构建期补丁
-（`.github/scripts/patch-ksu-mount-hide.py`，见下面「mount_hide」）。
+`1cfa5734` 是 2026-11-01 报的 mount_hide 崩溃（SukiSU#1035）的上游修法（2026-11-02 时
+`builtin` 的 head）。2026-11-15 的 `builtin` head `4bec532`（Nova 3.0.0）保留了同一套
+按记录过滤，并把内核侧扩到 11 个 SUSFS 开关：新增 `KSU_SUSFS_PRIORITY_UID_FILTER`，它调用
+SUSFS 2.4.0 才有的 `susfs_set_priority_uid_filter()` 与 `susfs_parse_priority_app_strings()`，
+所以树内 SUSFS 必须同步到 2.4.0。mount_hide 的符号解析仍然过不了 5.10 的 CFI 跳表，构建期
+补丁照旧（`.github/scripts/patch-ksu-mount-hide.py`，见下面「mount_hide」）。
 
 ## SUSFS：烘进树
 
-SUSFS 是 5.10 专用补丁，6.6 的补丁不能复用；它改 `fs/`、`mm/`、`kernel/`、
-`security/selinux/` 共 27 个文件，属于树本身的形状，所以整份烘进树，提交 `5332250`。
+SUSFS 是 5.10 专用补丁，6.6 的补丁不能复用；它改 `fs/`、`mm/`、`security/selinux/`、
+`block/`、`drivers/input/`、`scripts/` 共 31 个文件，属于树本身的形状，所以整份烘进树：
+提交 `5332250` 是 2.3.0，后来的 2.4.0 升级叠在它上面。
+
+2.4.0 的关键变化是「隐藏 ksu/susfs 符号」从运行时的 `kernel/kallsyms.c` 挪到构建期的
+`scripts/kallsyms.c`（新增 `--ksu-susfs-symbol-hide`）加 `scripts/link-vmlinux.sh` 传参，
+并给出 `KSU_SUSFS_PRIORITY_UID_FILTER` 需要的两个入口。
 
 重放方式：
 
 ```bash
-git clone -b gki-android12-5.10 https://gitlab.com/simonpunk/susfs4ksu.git
+git clone -b gki-android12-5.10-dev https://gitlab.com/simonpunk/susfs4ksu.git
 cp ../susfs4ksu/kernel_patches/fs/* fs/
 cp ../susfs4ksu/kernel_patches/include/linux/* include/linux/
 patch -p1 < ../susfs4ksu/kernel_patches/50_add_susfs_in_gki-android12-5.10.patch
@@ -72,7 +77,7 @@ patch -p1 < ../susfs4ksu/kernel_patches/50_add_susfs_in_gki-android12-5.10.patch
 树里有两处本地适配：`-Wunused-function` 在 `CONFIG_WERROR=y` 下会变错误。原因写在
 提交正文里。
 
-配置是 10 个 SUSFS 功能全开，加 `KSU` 和 `KPM`。
+配置是 11 个 SUSFS 功能全开，加 `KSU` 和 `KPM`。
 
 ## KernelPatch：KPM 必须预补丁
 
@@ -132,20 +137,20 @@ CI 钉住三件事：解析走 functable hook、`ksu_mount_hide_file_permission`
 ## CI 断言
 
 - `verify-tree.sh`：基底身份、kABI padding、`gki_defconfig` 未被改动，以及 SUSFS 的
-  5 个点（`fs/susfs.c`、`fs/Makefile` 的 `susfs.o` 规则、`SUSFS_VERSION "v2.3.0"`、
+  5 个点（`fs/susfs.c`、`fs/Makefile` 的 `susfs.o` 规则、`SUSFS_VERSION "v2.4.0"`、
   `fs/namei.c` 与 `security/selinux/hooks.c` 的钩子）。这些缺了不会编不过，只会静默
   少功能，所以必须硬断言
-- `Setup SukiSU Ultra`：`drivers/kernelsu` 的 HEAD 等于 `KSU_PIN`，`Kconfig` 里有 10 个
+- `Setup SukiSU Nova`：`drivers/kernelsu` 的 HEAD 等于 `KSU_PIN`，`Kconfig` 里有 11 个
   `config KSU_SUSFS*`（builtin 的指纹），`patch-ksu-mount-hide.py` 的断言全过（functable
   解析、`file_permission` 过滤器在位、没有 `return -ENOENT;`）
-- 配置门禁：ksu 变体 `olddefconfig` 后有 10 个 `CONFIG_KSU_SUSFS*=y`
+- 配置门禁：ksu 变体 `olddefconfig` 后有 11 个 `CONFIG_KSU_SUSFS*=y`
 - `KernelPatch prepatch`：`KP_PIN` 匹配、kpimg sha256 匹配、`kptools -l` 输出
   `patched=true` + `version=0xe00`、Image 里有 `KernelPatch Version:`
 - `Prepare AnyKernel3`：`AK3_PIN` 匹配，`tools/magiskboot` 788840 B、
   `tools/magiskpolicy` 356584 B（这两个工具版本漂移过，会让设备 panic）
 - 版本门禁：Image 里有 `5.10.269` 和 `droidspaces-lakitu`，ikconfig 里有
   `LTO_CLANG_THIN` / `CFI_CLANG` / `SYSVIPC` / `POSIX_MQUEUE`；ksu 变体再加
-  `KSU` / `KPM` / 10 个 SUSFS，bypass 变体反过来断言这些都不在
+  `KSU` / `KPM` / 11 个 SUSFS，bypass 变体反过来断言这些都不在
 
 ## kABI 证据
 
