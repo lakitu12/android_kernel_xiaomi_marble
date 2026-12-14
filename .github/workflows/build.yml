@@ -1,4 +1,4 @@
-name: Build marble LineageOS 24.0 (sm8450, 5.10.269) - DroidSpaces + SukiSU Ultra (KPM + SUSFS)
+name: Build marble LineageOS 24.0 (sm8450, 5.10.269) - DroidSpaces + SukiSU Nova (KPM + SUSFS)
 
 # 内核源码整个在仓库里（tree 在仓库根目录，基底 = LineageOS android_kernel_xiaomi_sm8450
 # lineage-24.0 @ eff4b404 / Linux 5.10.269）。CI 不再 clone 任何内核树，只拉构建期外部
@@ -28,6 +28,8 @@ on:
       - 'fs/susfs.c'
       - 'include/linux/susfs.h'
       - 'include/linux/susfs_def.h'
+      - 'scripts/kallsyms.c'
+      - 'scripts/link-vmlinux.sh'
       - 'README.md'
 
 env:
@@ -39,24 +41,28 @@ env:
   # code 0x36000002 -- BTI" + "Kernel panic - not syncing: bad mode" (qcom_tsens, ~0.3s),
   # captured in the device minidump partition 2026-10-16. Source: clang main-kernel branch.
   CLANG_URL: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main-kernel/clang-r596125.tar.gz
-  # SukiSU Ultra `builtin` branch (UAPI 6), pinned. Only this branch ships the
-  # CONFIG_KSU_SUSFS* knobs and the ksu_susfs_* supercalls; the main line has
-  # none, so SUSFS is impossible there.
-  # The pin must stay on the same UAPI line as the manager APK: v4.2.1 = UAPI 5,
-  # v4.3.0 = UAPI 6. A mismatch makes ksud refuse every write.
-  # 1cfa5734 is the mount_hide fix (SukiSU#1035): the -ENOENT open hook that made
-  # libincfs abort is gone, replaced by per-record filtering. Its symbol lookup
-  # still misses the CFI jump table on 5.10, so patch-ksu-mount-hide.py is applied
-  # on top; see docs/version-pins.md, sections "SukiSU" and "mount_hide".
-  # The repo was renamed SukiSU-Ultra/SukiSU-Ultra -> SukiSU-Nova/SukiSU-Nova in
-  # Nov 2026 (the pin and its UAPI do not change with the rename). New pins must
-  # be taken from the new name and stay on the same UAPI line as the manager APK.
-  KSU_PIN: 1cfa57340590971cba7521ed536da8ebbedc5f0a
-  # susfs4ksu is committed into the tree (commit 5332250), so CI does NOT replay
-  # the patch. The pin is recorded so the delta can be re-derived byte-for-byte:
-  #   branch gki-android12-5.10, kernel_patches/{fs,include/linux} + 50_*.patch
-  # (5.10 only - the 6.6 patch from dash does not apply.)
-  SUSFS_PIN: 3c8f72ec47ee1d70496f79b54190e4c2f6223978
+  # SukiSU Nova `builtin` branch (v3.0.0, UAPI 6), pinned. Only this branch
+  # ships the CONFIG_KSU_SUSFS* knobs and the ksu_susfs_* supercalls; the main
+  # line has none, so SUSFS is impossible there.
+  # The pin must stay on the same UAPI line as the manager APK: the v4.3.0 and
+  # the Nova 3.0.0 managers are both UAPI 6. A mismatch makes ksud refuse every
+  # write.
+  # 4bec532 is SukiSU-Nova 3.0.0. It keeps the SukiSU#1035 per-record mount_hide
+  # fix, and its symbol lookup still misses the CFI jump table on 5.10, so
+  # patch-ksu-mount-hide.py is applied on top (the text edit still matches the
+  # 3.0.0 feature/mount_hide.c byte for byte; see docs/version-pins.md).
+  # 3.0.0 grew the SUSFS knob set to 11: KSU_SUSFS_PRIORITY_UID_FILTER is new and
+  # calls susfs_set_priority_uid_filter()/susfs_parse_priority_app_strings(),
+  # which only exist in SUSFS 2.4.0 - the in-tree patch is on 2.4.0 for exactly
+  # this reason. The counts below are tied to the 11 knobs.
+  KSU_PIN: 4bec532dd447e2852aa8932afa768255350c103a
+  # susfs4ksu is committed into the tree (5332250, then the 2.4.0 bump), so CI
+  # does NOT replay the patch. The pin is recorded so the delta can be re-derived
+  # byte-for-byte:
+  #   branch gki-android12-5.10-dev, kernel_patches/{fs,include/linux} + 50_*.patch
+  # 2.4.0 is the interface Nova 3.0.0 expects. 5.10 has its own patch - the 6.6
+  # one from dash does not apply.
+  SUSFS_PIN: 1904690c58afd577f1fcf5499b4c7113377a6589
   # KernelPatch is the KPM backend. CONFIG_KPM only compiles sukisu_kpm_bridge;
   # without a KP-patched Image `ksud kpm list` returns "os error 95" and the
   # manager reports KPM unsupported. kptools embeds kpimg, which ships in
@@ -147,7 +153,7 @@ jobs:
       # 崩溃循环，SukiSU#1035），以及 show 函数要按 CFI 跳表解析（5.10 的 .cfi_jt，
       # 否则过滤器永远装不上、功能静默失效）。patch-ksu-mount-hide.py 负责后者，
       # 匹配不上就失败，而不是编出一个「看起来正常但什么都不隐藏」的内核。
-      - name: Setup SukiSU Ultra (builtin branch @ pin, UAPI 6 + SUSFS hooks)
+      - name: Setup SukiSU Nova (builtin branch @ pin, UAPI 6 + SUSFS hooks)
         if: matrix.variant == 'ksu'
         run: |
           set -e
@@ -160,9 +166,9 @@ jobs:
           curl -LSs "https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/$KSU_PIN/kernel/setup.sh" | bash -s "$KSU_PIN"
           test "$(git -C drivers/kernelsu rev-parse HEAD)" = "$KSU_PIN" || { echo "::error::KSU pin drift"; exit 1; }
           git -C drivers/kernelsu log -1 --format='KSU @ %h %ad %s' --date=short
-          # builtin 的指纹：KSU_SUSFS 及其 9 个子开关。main 线是 0 项。
+          # builtin 的指纹：KSU_SUSFS 及其 10 个子开关。main 线是 0 项。
           n=$(grep -c '^config KSU_SUSFS' drivers/kernelsu/Kconfig)
-          test "$n" = 10 || { echo "::error::expected 10 KSU_SUSFS knobs, found $n - is KSU_PIN still on the builtin branch?"; exit 1; }
+          test "$n" = 11 || { echo "::error::expected 11 KSU_SUSFS knobs, found $n - is KSU_PIN still on the builtin branch?"; exit 1; }
           python3 .github/scripts/patch-ksu-mount-hide.py .
           ls -l drivers/kernelsu | head
 
@@ -173,7 +179,7 @@ jobs:
           set -e
           export PATH="$HOME/clang/bin:$PATH"
           export LD_LIBRARY_PATH="$HOME/clang/lib64:$LD_LIBRARY_PATH"
-          bash .github/scripts/gen-config.sh . out -droidspaces-lakitu
+          bash .github/scripts/gen-config.sh . out -lakitu
           echo "=== gki_defconfig untouched? ==="
           git diff --exit-code -- arch/arm64/configs/gki_defconfig && echo "pristine: yes"
           echo "=== LTO / CFI in out/.config ==="
@@ -185,8 +191,9 @@ jobs:
           export PATH="$HOME/clang/bin:$PATH"
           MK="make O=out ARCH=arm64 TARGET_PRODUCT=marble LLVM=1 LLVM_IAS=1"
           if [ "${{ matrix.variant }}" = "ksu" ]; then
-            # 10 个 KSU_SUSFS* 就是 builtin 的全套：SUSFS 本体 + 9 个子功能。
-            # 2026-11-01 实机验收过的组合是「10 个全开 + KernelPatch 预补丁」，
+            # 11 个 KSU_SUSFS* 就是 builtin 3.0.0 的全套：SUSFS 本体 + 10 个子功能。
+            # 3.0.0 新增的 PRIORITY_UID_FILTER 对应 SUSFS 2.4.0 的
+            # susfs_set_priority_uid_filter()，树里的 SUSFS 已同步到 2.4.0。
             # 崩溃根因不在 SUSFS 的任何子项，而在当时 KSU 的 mount_hide（SukiSU#1035，
             # 已由 KSU_PIN 的修法解决）。config 由 CI 注入、不写进 fragment，理由同 KSU：
             # 这些符号只有在 setup.sh 注入 drivers/kernelsu 之后才存在。
@@ -194,7 +201,7 @@ jobs:
                        KSU_SUSFS_SUS_KSTAT KSU_SUSFS_SPOOF_UNAME KSU_SUSFS_ENABLE_LOG \
                        KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
                        KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG KSU_SUSFS_OPEN_REDIRECT \
-                       KSU_SUSFS_SUS_MAP; do
+                       KSU_SUSFS_SUS_MAP KSU_SUSFS_PRIORITY_UID_FILTER; do
               sed -i "/^# CONFIG_${cfg} is not set/d; /^CONFIG_${cfg}=/d" out/.config
               echo "CONFIG_${cfg}=y" >> out/.config
             done
@@ -202,8 +209,8 @@ jobs:
             grep -q '^CONFIG_KSU=y$' out/.config || { echo "::error::CONFIG_KSU did not land (setup.sh not applied?)"; exit 1; }
             grep -q '^CONFIG_KPM=y$' out/.config || { echo "::error::CONFIG_KPM did not land"; exit 1; }
             n=$(grep -cE '^CONFIG_KSU_SUSFS[A-Z_]*=y$' out/.config)
-            test "$n" = 10 || { echo "::error::expected 10 CONFIG_KSU_SUSFS*=y after olddefconfig, got $n"; grep -E 'KSU_SUSFS' out/.config; exit 1; }
-            echo "ksu variant: KSU + KPM + 10 SUSFS features enabled"
+            test "$n" = 11 || { echo "::error::expected 11 CONFIG_KSU_SUSFS*=y after olddefconfig, got $n"; grep -E 'KSU_SUSFS' out/.config; exit 1; }
+            echo "ksu variant: KSU + KPM + 11 SUSFS features enabled"
           else
             if grep -qE '^CONFIG_(KSU|KPM|KSU_SUSFS[A-Z_]*)=' out/.config; then
               echo "::error::bypass config must not enable KSU/KPM/SUSFS (setup.sh ran?)"; exit 1
@@ -242,7 +249,7 @@ jobs:
           KVER=$(strings "$IMG" | grep -m1 "Linux version 5")
           echo "kernel: $KVER"
           echo "$KVER" | grep -q "5.10.269" || { echo "::error::version drifted: $KVER"; exit 1; }
-          echo "$KVER" | grep -q "droidspaces-lakitu" || { echo "::error::localversion suffix missing: $KVER"; exit 1; }
+          echo "$KVER" | grep -q "gki-lakitu" || { echo "::error::localversion suffix missing: $KVER"; exit 1; }
           echo "SukiSU: $(grep -m1 -E 'SukiSU-(Ultra|Nova) version:' build.log || echo '(version line not found)')" 
 
           CFG=$GITHUB_WORKSPACE/.github/scripts/extract-ikconfig
@@ -253,12 +260,12 @@ jobs:
             grep -q "^CONFIG_KSU=y$" /tmp/built-config || { echo "::error::KSU missing in ksu build"; exit 1; }
             grep -q "^CONFIG_KPM=y$" /tmp/built-config || { echo "::error::KPM missing in ksu build"; exit 1; }
             n=$(grep -cE "^CONFIG_KSU_SUSFS[A-Z_]*=y$" /tmp/built-config)
-            test "$n" = 10 || { echo "::error::SUSFS in ikconfig: $n/10 features"; exit 1; }
+            test "$n" = 11 || { echo "::error::SUSFS in ikconfig: $n/11 features"; exit 1; }
             # SUSFS 的版本串是实机启动时第一行佐证（"susfs is initialized! version:
-            # v2.3.0"），必须能在 Image 里找到——否则说明 susfs.o 根本没编进去。
-            strings "$IMG" | grep -qF 'susfs is initialized! version: v2.3.0' \
-              || { echo "::error::SUSFS v2.3.0 init string missing from Image"; exit 1; }
-            echo "SUSFS: 10/10 features in ikconfig, v2.3.0 marker in Image"
+            # v2.4.0"），必须能在 Image 里找到——否则说明 susfs.o 根本没编进去。
+            strings "$IMG" | grep -qF 'susfs is initialized! version: v2.4.0' \
+              || { echo "::error::SUSFS v2.4.0 init string missing from Image"; exit 1; }
+            echo "SUSFS: 11/11 features in ikconfig, v2.4.0 marker in Image"
           else
             grep -Eq "^CONFIG_KSU=(y|m)$" /tmp/built-config && { echo "::error::KSU must be off in bypass build"; exit 1; }
             grep -Eq "^CONFIG_KPM=(y|m)$" /tmp/built-config && { echo "::error::KPM must be off in bypass build"; exit 1; }
@@ -333,7 +340,7 @@ jobs:
           ### AnyKernel setup
           # global properties
           properties() { '
-          kernel.string=marble LineageOS 24.0 5.10.269 DroidSpaces + SukiSU Ultra KPM + SUSFS by lakitu12
+          kernel.string=marble LineageOS 24.0 5.10.269 DroidSpaces + SukiSU Nova KPM + SUSFS by lakitu12
           do.devicecheck=0
           do.modules=0
           do.systemless=0
@@ -377,12 +384,12 @@ jobs:
 
           if [ "${{ matrix.variant }}" = "ksu" ]; then
             IMG=/tmp/ak3-images/Image-ksu
-            OUT="AnyKernel3-marble-lineage24-5.10.269-DroidSpaces-SukiSU-KPM-SUSFS.zip"
-            RAW="Image-5.10.269-gki-droidspaces-lakitu-KSU-KPM-SUSFS"
+            OUT="AnyKernel3-marble-lineage24-5.10.269-DroidSpaces-SukiSU-Nova-KPM-SUSFS.zip"
+            RAW="Image-5.10.269-gki-lakitu-KSU-KPM-SUSFS"
           else
             IMG=/tmp/ak3-images/Image-bypass
             OUT="AnyKernel3-marble-lineage24-5.10.269-DroidSpaces-BYPASS-noKSU.zip"
-            RAW="Image-5.10.269-gki-droidspaces-lakitu-BYPASS-noKSU"
+            RAW="Image-5.10.269-gki-lakitu-BYPASS-noKSU"
           fi
           rm -rf /tmp/AnyKernel3
           cp -r /tmp/AK3t /tmp/AnyKernel3
@@ -395,9 +402,9 @@ jobs:
           echo "=== verify $OUT ==="
           unzip -p "/tmp/artifacts/$OUT" anykernel.sh | grep -E "^BLOCK=boot" || { echo "::error::uppercase BLOCK missing"; exit 1; }
           unzip -p "/tmp/artifacts/$OUT" anykernel.sh | grep -E "split_boot|write_boot" || { echo "::error::anykernel.sh missing install calls"; exit 1; }
-          unzip -p "/tmp/artifacts/$OUT" Image | strings | grep -m1 "droidspaces-lakitu" || { echo "::error::wrong Image packed"; exit 1; }
+          unzip -p "/tmp/artifacts/$OUT" Image | strings | grep -m1 "gki-lakitu" || { echo "::error::wrong Image packed"; exit 1; }
           if [ "${{ matrix.variant }}" = "ksu" ]; then
-            unzip -p "/tmp/artifacts/$OUT" Image | strings | grep -qF "susfs is initialized! version: v2.3.0" || { echo "::error::SUSFS missing from packed Image"; exit 1; }
+            unzip -p "/tmp/artifacts/$OUT" Image | strings | grep -qF "susfs is initialized! version: v2.4.0" || { echo "::error::SUSFS missing from packed Image"; exit 1; }
             unzip -p "/tmp/artifacts/$OUT" Image | strings | grep -qF "KernelPatch Version:" || { echo "::error::KernelPatch missing from packed Image"; exit 1; }
           fi
           ls -lh /tmp/artifacts/
